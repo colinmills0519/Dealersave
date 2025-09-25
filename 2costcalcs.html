@@ -1,0 +1,468 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Cost Calculators | Your Company</title>
+  <link rel="stylesheet" href="style.css">
+  <style>
+    body { padding: 0 20px; font-family: Arial, sans-serif; }
+    nav ul.nav-list { list-style: none; padding: 0; display: flex; gap: 15px; margin-bottom: 20px; }
+    nav ul.nav-list li { display: inline; }
+    nav ul.nav-list a { text-decoration: none; color: #000; font-weight: bold; }
+    nav ul.nav-list a.active { color: #007bff; }
+    main { max-width: 900px; margin: 20px auto; }
+    h1 { margin-bottom: 10px; }
+    .flex { display: flex; gap: 20px; }
+    .panel { flex: 1; border: 1px solid #ccc; padding: 15px; border-radius: 6px; }
+    .panel h2 { margin-top: 0; }
+
+    /* Floorplan list */
+    .floorplan-list { display: flex; flex-direction: column; gap: 8px; min-height: 48px; }
+    .preset-row { display: flex; align-items: center; gap: 8px; background: #f7f7f7; border-radius: 4px; padding: 4px; }
+    .preset-name { flex: 1; text-align: left; padding: 8px; border: none; background: transparent; cursor: pointer; font-weight: 600; }
+    .preset-name.active { background: #e6e6e6; }
+
+    .form-row { margin-bottom: 10px; }
+    .form-row label { display: block; margin-bottom: 4px; }
+    .form-row input[type="number"], .form-row input[type="text"], .form-row select { width: 100%; padding: 6px; box-sizing: border-box; }
+
+    .btn { padding: 8px 12px; background: #000; color: #fff; border: none; border-radius: 4px; cursor: pointer; }
+    .btn + .btn { margin-left: 8px; }
+    .result { margin-top: 15px; font-weight: bold; }
+
+    /* Danger button used in detail panel (smaller) */
+    .btn-danger { background: #c62828; color: #fff; }
+    .btn-danger:hover { background: #9e1f1f; }
+    .btn-sm { padding: 6px 8px; font-size: 0.85em; } /* slightly smaller */
+    .btn-group { display: inline-flex; gap: 8px; align-items: center; margin-top: 8px; }
+
+    /* segments UI */
+    #segmentsContainer { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:8px; }
+    .segment-input { width: 90px; }
+
+    /* grouped sections for visual clarity */
+    .section { border: 1px solid #eee; padding: 8px; border-radius: 6px; margin-bottom: 8px; background: #fafafa; }
+    .section h3 { margin: 0 0 8px 0; font-size: 1em; }
+
+    /* result formatting */
+    .result .line { margin-top: 6px; }
+    .result .breakeven { font-weight: 700; color: #111; }
+    .note { color: #a33; font-weight: 600; margin-top: 8px; }
+    .small { font-size:0.9em; color:#555; }
+
+    .disabled { opacity: 0.6; pointer-events: none; }
+    .info { color:#666; font-size:0.95em; margin-bottom:8px; }
+  </style>
+</head>
+<body>
+  <nav>
+    <ul class="nav-list">
+      <li><a href="index.html">Home</a></li>
+      <li><a href="2costcalcs.html" class="active">Cost Calculators</a></li>
+      <li><a href="3inventory.html">Inventory</a></li>
+      <li><a href="4contact.html">Contact</a></li>
+    </ul>
+  </nav>
+
+  <main>
+    <h1>Cost Calculators</h1>
+    <div class="flex">
+      <!-- Left panel: list of presets + add new -->
+      <div class="panel" style="max-width:320px;">
+        <h2>Your Floorplans</h2>
+        <div id="loanList" class="floorplan-list"></div>
+        <div id="notSignedMsg" class="info" style="display:none">Sign in on the home page to manage your floorplans. Data is saved per account.</div>
+        <button id="newLoanBtn" class="btn">+ New Floorplan</button>
+      </div>
+
+      <!-- Right panel: create/edit or calculate -->
+      <div class="panel" id="detailPanel">
+        <!-- injected -->
+      </div>
+    </div>
+  </main>
+
+  <script>
+  (function devAutoSignIn(){
+    if(!localStorage.getItem('currentUser')){
+      const guest = 'guest_dev';
+      try {
+        const users = JSON.parse(localStorage.getItem('users') || '{}');
+        if(!users[guest]) {
+          users[guest] = 'guest';
+          localStorage.setItem('users', JSON.stringify(users));
+        }
+      } catch(e){}
+      localStorage.setItem('currentUser', guest);
+      console.info('DEV: auto-signed in as', guest);
+    }
+  })();
+
+  function getCurrentUser(){ return localStorage.getItem('currentUser'); }
+  function userKey(key){ const u = getCurrentUser(); return u ? `${key}__${u}` : null; }
+
+  function fmtCurrency(v) {
+    if (isNaN(v)) v = 0;
+    return Number(v).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function readSegmentsFromContainer(container) {
+    const inputs = Array.from(container.querySelectorAll('.segment-value'));
+    const parts = inputs.map(i => {
+      const n = parseInt(i.value, 10);
+      return (isNaN(n) || n <= 0) ? null : n;
+    }).filter(x => x !== null);
+    return parts;
+  }
+  function segmentsToStr(parts) { return (parts && parts.length) ? parts.join('/') : ''; }
+
+  const loanListEl = document.getElementById('loanList');
+  const detailPanel = document.getElementById('detailPanel');
+  const newLoanBtn = document.getElementById('newLoanBtn');
+  const notSignedMsg = document.getElementById('notSignedMsg');
+
+  let presets = [];
+  let currentIndex = null;
+  let mode = 'list';
+
+  function loadPresetsForUser(){
+    const key = userKey('loanPresets');
+    if (!key) return [];
+    try { return JSON.parse(localStorage.getItem(key) || '[]'); }
+    catch(e){ return []; }
+  }
+  function savePresetsForUser(arr){
+    const key = userKey('loanPresets');
+    if (!key) { alert('Sign in to save floorplans.'); return false; }
+    localStorage.setItem(key, JSON.stringify(arr));
+    return true;
+  }
+
+  const currentUser = getCurrentUser();
+  if (!currentUser) {
+    presets = [];
+    newLoanBtn.classList.add('disabled');
+    notSignedMsg.style.display = 'block';
+  } else {
+    presets = loadPresetsForUser();
+    newLoanBtn.classList.remove('disabled');
+    notSignedMsg.style.display = 'none';
+  }
+
+  function renderList(){
+    loanListEl.innerHTML = '';
+    presets.forEach((p,i)=>{
+      const row = document.createElement('div');
+      row.className = 'preset-row';
+      const nameBtn = document.createElement('button');
+      nameBtn.type = 'button';
+      nameBtn.className = 'preset-name';
+      if (i === currentIndex && mode === 'calculate') nameBtn.classList.add('active');
+      nameBtn.textContent = p.name;
+      nameBtn.onclick = () => { currentIndex = i; mode = 'calculate'; render(); };
+      row.appendChild(nameBtn);
+      loanListEl.appendChild(row);
+    });
+  }
+
+  function deletePreset(index) {
+    if (!getCurrentUser()) { alert('Sign in to delete floorplans.'); return; }
+    if (!confirm(`Delete floorplan "${presets[index].name}"? This cannot be undone.`)) return;
+    presets.splice(index, 1);
+    savePresetsForUser(presets);
+    if (currentIndex === index) { currentIndex = null; mode = 'list'; }
+    else if (currentIndex !== null && index < currentIndex) currentIndex = currentIndex - 1;
+    render();
+  }
+
+  function render(){
+    renderList();
+    detailPanel.innerHTML = '';
+    if(mode==='create') renderCreateForm();
+    else if(mode==='calculate' && currentIndex!==null) renderCalculateForm();
+    else detailPanel.innerHTML = '<p>Select a floorplan or create a new one.</p>';
+  }
+
+  function renderCreateForm(){
+    const existingParts = (currentIndex !== null ? (presets[currentIndex].termsParts || (presets[currentIndex].termsStr && presets[currentIndex].termsStr.split('/').map(x=>parseInt(x,10)).filter(n=>!isNaN(n)))) : []) || [];
+    const existingRate = (currentIndex !== null && typeof presets[currentIndex].rate === 'number') ? (presets[currentIndex].rate * 100) : '';
+
+    detailPanel.innerHTML = `
+      <h2>${currentIndex===null?'New':'Edit'} Floorplan</h2>
+      <div class="form-row"><label>Name</label><input id="loanName" type="text"></div>
+
+      <div class="form-row"><label>Rate (% per year)</label>
+        <input id="rate" type="number" step="any" placeholder="e.g. 8.5" value="${existingRate}"></div>
+
+      <div class="form-row">
+        <label>Terms (days) — enter each segment in its own box</label>
+        <div id="segmentsContainer" class="small"></div>
+        <div style="margin-top:6px;">
+          <button id="addSegmentBtn" type="button" class="btn btn-sm">+ Add segment</button>
+          <button id="removeSegmentBtn" type="button" class="btn btn-sm">− Remove last</button>
+          <span class="small" style="margin-left:8px">Example: 60 30 30 → 60/30/30</span>
+        </div>
+      </div>
+
+      <div id="presetFields"></div>
+
+      <div style="margin-top:8px;">
+        <button id="savePreset" class="btn">Save</button>
+        <button id="cancelPreset" class="btn">Cancel</button>
+      </div>
+    `;
+
+    const segmentsContainer = detailPanel.querySelector('#segmentsContainer');
+
+    function createSegmentInput(value){
+      const inp = document.createElement('input');
+      inp.type = 'number';
+      inp.min = '1';
+      inp.placeholder = 'days';
+      inp.className = 'segment-value segment-input';
+      if (value || value === 0) inp.value = value;
+      inp.addEventListener('input', ()=> {
+        const parts = readSegmentsFromContainer(segmentsContainer);
+        renderPresetFieldsFromParts(parts, {});
+      });
+      return inp;
+    }
+
+    if (existingParts.length) {
+      existingParts.forEach(v => segmentsContainer.appendChild(createSegmentInput(v)));
+    } else {
+      segmentsContainer.appendChild(createSegmentInput(''));
+      segmentsContainer.appendChild(createSegmentInput(''));
+      segmentsContainer.appendChild(createSegmentInput(''));
+    }
+
+    detailPanel.querySelector('#addSegmentBtn').onclick = () => {
+      if (!getCurrentUser()) { alert('Sign in to add segments.'); return; }
+      if (segmentsContainer.children.length >= 8) return alert('Max 8 segments');
+      segmentsContainer.appendChild(createSegmentInput());
+    };
+    detailPanel.querySelector('#removeSegmentBtn').onclick = () => {
+      if (segmentsContainer.children.length <= 1) return;
+      segmentsContainer.removeChild(segmentsContainer.lastElementChild);
+      const partsNow = readSegmentsFromContainer(segmentsContainer);
+      renderPresetFieldsFromParts(partsNow, {});
+    };
+
+    if (currentIndex !== null) {
+      const p = presets[currentIndex];
+      detailPanel.querySelector('#loanName').value = p.name;
+      if (typeof p.rate === 'number') detailPanel.querySelector('#rate').value = (p.rate * 100);
+      renderPresetFieldsFromParts(p.termsParts || existingParts, p);
+      const segInputs = Array.from(segmentsContainer.querySelectorAll('.segment-value'));
+      (p.termsParts || []).forEach((n,i)=>{
+        if (segInputs[i]) segInputs[i].value = n;
+      });
+    } else {
+      const partsNow = readSegmentsFromContainer(segmentsContainer);
+      renderPresetFieldsFromParts(partsNow, {});
+    }
+
+    detailPanel.querySelector('#savePreset').onclick = savePreset;
+    detailPanel.querySelector('#cancelPreset').onclick = ()=>{ mode='list'; render(); };
+
+    function renderPresetFieldsFromParts(parts, data) {
+      const partsUsed = (parts && parts.length) ? parts : (data.termsParts || []);
+      renderPresetFields(partsUsed, data);
+    }
+  }
+
+  function renderPresetFields(parts, data = {}) {
+    const partsArr = Array.isArray(parts) ? parts.filter(n => n && n > 0) : [];
+    const first = partsArr.length >= 1 ? partsArr[0] : null;
+    const second = partsArr.length >= 2 ? (partsArr[0] + partsArr[1]) : null;
+    const total = partsArr.length ? partsArr.reduce((s,n)=>s+n,0) : null;
+
+    const pf = detailPanel.querySelector('#presetFields');
+    if (!pf) return;
+
+    const fee2Html = second ? `
+      <div class="form-row"><label>Fee Day ${second}</label>
+        <input id="fee2" type="number" step="any" value="${data.fee2||''}"></div>
+    ` : '';
+
+    const curt2Html = second ? `
+      <div class="form-row"><label>Curtailment Day ${second} (%)</label>
+        <input id="curt2" type="number" step="any" value="${(data.curt2||0)*100}"></div>
+    ` : '';
+
+    pf.innerHTML = `
+      <div class="section">
+        <h3>Fees</h3>
+        <div class="form-row"><label>Original Fee (applied up front)</label>
+          <input id="origFee" type="number" step="any" value="${data.origFee||''}"></div>
+
+        <div class="form-row"><label>Fee Day ${first || '—'}</label>
+          <input id="fee1" type="number" step="any" value="${data.fee1||''}"></div>
+
+        ${fee2Html}
+
+        <div class="form-row"><label>Other Fees</label>
+          <input id="otherFees" type="number" step="any" value="${data.otherFees||''}"></div>
+      </div>
+
+      <div class="section">
+        <h3>Curtailments</h3>
+        <div class="form-row"><label>Curtailment Day ${first || '—'} (%)</label>
+          <input id="curt1" type="number" step="any" value="${(data.curt1||0)*100}"></div>
+
+        ${curt2Html}
+
+        <div class="form-row small"><small>Parsed: ${partsArr.length ? partsArr.join(' / ') : 'n/a'} ${total ? `(total ${total} days)` : ''}${second ? ` — thresholds at ${first} and ${second}` : (first ? ` — first threshold at ${first}` : '')}</small></div>
+      </div>
+    `;
+  }
+
+  function savePreset(){
+    if (!getCurrentUser()) { alert('Sign in to save floorplans.'); return; }
+
+    const name = detailPanel.querySelector('#loanName').value.trim();
+    if (!name) return alert('Name required');
+
+    const segmentsContainer = detailPanel.querySelector('#segmentsContainer');
+    const parts = readSegmentsFromContainer(segmentsContainer);
+    if (!parts.length) return alert('Enter at least one terms segment (days).');
+
+    const first = parts[0];
+    const second = parts.length >= 2 ? (parts[0] + parts[1]) : null;
+    const total = parts.reduce((s,n)=>s+n,0);
+
+    // read rate (NOTE: stored as decimal e.g. 0.085 for 8.5%)
+    const rate = (parseFloat(detailPanel.querySelector('#rate')?.value) || 0) / 100;
+    const origFee = +detailPanel.querySelector('#origFee').value || 0;
+    const fee1 = +detailPanel.querySelector('#fee1').value || 0;
+    const fee2 = detailPanel.querySelector('#fee2') ? (+detailPanel.querySelector('#fee2').value || 0) : 0;
+    const curt1 = (parseFloat(detailPanel.querySelector('#curt1').value) || 0) / 100;
+    const curt2 = detailPanel.querySelector('#curt2') ? ((parseFloat(detailPanel.querySelector('#curt2').value) || 0) / 100) : 0;
+    const otherFees = +detailPanel.querySelector('#otherFees').value || 0;
+
+    const p = {
+      name,
+      termsParts: parts,
+      termsStr: segmentsToStr(parts),
+      firstThreshold: first,
+      secondThreshold: second,
+      totalDays: total,
+      rate,
+      origFee,
+      fee1,
+      fee2,
+      curt1,
+      curt2,
+      otherFees
+    };
+
+    if (currentIndex === null) { presets.push(p); currentIndex = presets.length - 1; }
+    else presets[currentIndex] = p;
+
+    savePresetsForUser(presets);
+    mode = 'calculate';
+    render();
+  }
+
+  function renderCalculateForm(){
+    const p = presets[currentIndex];
+
+    detailPanel.innerHTML = `
+      <h2>${p.name}</h2>
+      <p><strong>Terms:</strong> ${p.termsStr} ${p.totalDays? `(total ${p.totalDays} days)`: ''}<br>
+         <strong>Rate:</strong> ${(p.rate*100).toFixed(2)}% per year</p>
+
+      <div class="section">
+        <h3>Fees</h3>
+        <p>
+          <strong>Orig Fee (up front):</strong> $${(p.origFee||0).toFixed(2)}<br>
+          <strong>Fee Day ${p.firstThreshold}:</strong> $${(p.fee1||0).toFixed(2)}${p.secondThreshold? `<br><strong>Fee Day ${p.secondThreshold}:</strong> $${(p.fee2||0).toFixed(2)}` : ''}<br>
+          <strong>Other Fees:</strong> $${(p.otherFees||0).toFixed(2)}
+        </p>
+      </div>
+
+      <div class="section">
+        <h3>Curtailments</h3>
+        <p>
+          <strong>Curtail ${p.firstThreshold}:</strong> ${(p.curt1*100).toFixed(2)}%${p.secondThreshold? `, Curtail ${p.secondThreshold}: ${(p.curt2*100).toFixed(2)}%` : '' }
+        </p>
+      </div>
+
+      <div class="form-row"><label>Days to Sale</label>
+        <input type="number" id="daysSale" step="1" min="0"></div>
+      <div class="form-row"><label>Original Loan Amount</label>
+        <input type="number" id="loanAmt" step="any" min="0"></div>
+
+      <div class="btn-group">
+        <button id="calcCost" class="btn">Calculate Cost</button>
+        <button id="editPreset" class="btn">Edit Floorplan</button>
+        <button id="deleteCurrent" class="btn btn-danger btn-sm">Delete</button>
+      </div>
+
+      <div class="result" id="calcResult"></div>
+      <div id="noteArea"></div>
+    `;
+
+    const daysInput = detailPanel.querySelector('#daysSale');
+    const amtInput = detailPanel.querySelector('#loanAmt');
+    const calcBtn = detailPanel.querySelector('#calcCost');
+    const resultEl = detailPanel.querySelector('#calcResult');
+    const noteArea = detailPanel.querySelector('#noteArea');
+
+    function doCalculate(){
+      noteArea.innerHTML = '';
+      resultEl.innerHTML = '';
+
+      const daysRaw = +daysInput.value || 0;
+      const amt  = +amtInput.value || 0;
+      if (amt <= 0) return alert('Enter original loan amount');
+
+      const daysUsed = (p.totalDays && daysRaw > p.totalDays) ? p.totalDays : daysRaw;
+      if (p.totalDays && daysRaw > p.totalDays) {
+        noteArea.innerHTML = `<div class="note">Past max term (${p.totalDays} days): vehicle must be paid in full. Using ${p.totalDays} days for cost calc.</div>`;
+      }
+
+      // compute total cost
+      let total = 0;
+      // interest uses the rate stored on the floorplan (annual decimal)
+      total += amt * (p.rate || 0) * (daysUsed / 365); // interest
+      // original fee is still applied up front
+      total += p.origFee || 0;
+
+      if (p.firstThreshold !== null && daysUsed >= p.firstThreshold) {
+        total += (p.fee1 || 0);
+        total += (amt * (p.curt1 || 0));
+      }
+
+      if (p.secondThreshold !== null && daysUsed >= p.secondThreshold) {
+        total += (p.fee2 || 0);
+        total += (amt * (p.curt2 || 0));
+      }
+
+      total += (p.otherFees || 0);
+
+      const breakeven = amt + total;
+
+      resultEl.innerHTML = `
+        <div class="line">Total Cost (interest & fees): $${fmtCurrency(total)}</div>
+        <div class="line breakeven">Unit should be sold for $${fmtCurrency(breakeven)} to breakeven</div>
+      `;
+    }
+
+    calcBtn.onclick = doCalculate;
+    daysInput.addEventListener('keydown', e => { if (e.key === 'Enter') doCalculate(); });
+    amtInput.addEventListener('keydown', e => { if (e.key === 'Enter') doCalculate(); });
+
+    detailPanel.querySelector('#editPreset').onclick = ()=>{ mode='create'; render(); };
+    const delCurrentBtn = detailPanel.querySelector('#deleteCurrent');
+    if (delCurrentBtn) delCurrentBtn.onclick = () => { if (currentIndex !== null) deletePreset(currentIndex); };
+  }
+
+  newLoanBtn.onclick = ()=>{
+    if (!getCurrentUser()) { alert('Sign in to create floorplans.'); return; }
+    currentIndex=null; mode='create'; render();
+  };
+  render();
+  </script>
+</body>
+</html>

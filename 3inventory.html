@@ -1,0 +1,740 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Inventory Analysis | Your Company</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css?family=Roboto:400,500,700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+  <style>
+    /* ---------- page-specific styles ---------- */
+    body { padding: 0 20px; font-family: "Roboto", Arial, sans-serif; background:#f8fafc; color:#111; }
+    main { max-width:1200px; margin:16px auto; }
+    h1 { margin:0 0 6px 0; font-weight:500; }
+    p.lead { margin:0 0 14px 0; color:#555; }
+
+    /* Notification bell */
+    .notif-bell { position: fixed; top: 14px; right: 18px; z-index: 9999; display:flex; gap:8px; align-items:center; }
+    .bell-btn { width:44px; height:44px; border-radius:10px; border:1px solid #e6e9ee; background:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; box-shadow: 0 4px 10px rgba(12,20,30,0.04); }
+    .notif-badge { position:absolute; top:6px; right:12px; background:#c74242; color:#fff; font-size:0.72em; padding:2px 6px; border-radius:999px; display:none; }
+
+    /* Modal */
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.35); display: none; align-items: center; justify-content: center; z-index: 10000; pointer-events: none; }
+    .modal-backdrop.show { display:flex; pointer-events: auto; }
+    .modal { width:600px; max-width:94%; background:#fff; border-radius:12px; padding:18px; box-shadow: 0 10px 30px rgba(0,0,0,0.12); }
+
+    .form-row { margin-bottom:10px; display:flex; align-items:center; gap:10px; }
+    .form-row label { width:160px; font-size:0.95em; }
+    .form-row input[type="number"], .form-row input[type="email"] { flex:1; padding:8px 10px; border-radius:8px; border:1px solid #e1e6eb; background:#fbfdff; }
+
+    .btn { padding:8px 12px; background:#111; color:#fff; border:none; border-radius:6px; cursor:pointer; }
+    .btn.small { padding:6px 8px; font-size:0.86em; }
+    .btn.delete { background:#c74242; }
+
+    /* Table layout */
+    table { width:100%; border-collapse: separate; border-spacing: 0 8px; }
+    thead th { padding:8px 6px; font-weight:600; text-align:center; color:#222; border-bottom:2px solid #e6e6e6; font-size:0.92em; }
+    thead th.status-head { width:46px; }
+
+    tbody tr.row-card { background:#fff; border-radius:8px; display:table-row; border:1px solid #e9edf2; box-shadow:0 6px 12px rgba(12,20,30,0.03); transition: box-shadow 0.25s, transform 0.12s; }
+    tbody tr.row-card.highlight { animation: highlightFlash 1.2s ease; box-shadow:0 10px 30px rgba(12,20,30,0.12); transform: translateY(-4px); }
+    @keyframes highlightFlash { 0% { background: #fff } 20% { background: #fff7d6 } 60% { background:#fff } 100% { background:#fff } }
+
+    tbody tr.row-card td { padding:8px 10px; text-align:center; vertical-align:middle; border-bottom:1px solid #f3f6f8; font-size:0.92em; white-space:nowrap; }
+    td.action { width:200px; text-align:right; }
+    td.status { width:46px; text-align:center; padding-left:12px; padding-right:8px; }
+    .status-dot { display:inline-block; width:14px; height:14px; border-radius:50%; box-shadow: 0 2px 6px rgba(12,20,30,0.12); }
+    .status-dot.sold { background:#37b24d; }
+    .status-dot.unsold { background:#f03e3e; }
+
+    input, select { width:100%; padding:8px 10px; border-radius:8px; border:1px solid #d7e0e8; background:#fbfdff; box-sizing:border-box; margin:4px 0; font-size:0.92em; transition:box-shadow 0.12s, border-color 0.12s; }
+    /* Year stays left aligned so it's visible while editing */
+    input.year-input { text-align:left; }
+    /* numbers right aligned for monetary fields */
+    input.number-input { text-align:right; }
+    input[type="date"] { padding:7px 10px; }
+    input:focus, select:focus { outline:none; border-color:#0b66ff; box-shadow:0 0 0 4px rgba(11,102,255,0.08); transform:translateY(-1px); }
+
+    /* Controls */
+    #controls { display:flex; gap:8px; margin-top:8px; align-items:center; }
+    #controls .right { margin-left:auto; display:flex; gap:8px; align-items:center; }
+
+    /* Analysis */
+    #analysisContainer { display:flex; gap:18px; margin-top:20px; align-items:flex-start; }
+    #analysisLeft { flex:1; min-width:320px; }
+    #analysisRight { flex:1; min-width:360px; border-left:1px solid #e6e6e6; padding-left:16px; display:none; }
+
+    #graphTabs { margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap; }
+    .graph-tab { padding:8px 12px; border-radius:8px; background:#f2f4f7; border:1px solid #e6e9ee; cursor:pointer; font-size:0.9em; }
+    .graph-tab.active { background:#e7f1ff; border-color:#cfe3ff; }
+
+    #chartWrap { width:100%; height:340px; position:relative; }
+    #graphCanvas { width:100% !important; height:100% !important; display:block; }
+
+    .upcoming-list .item { display:flex; justify-content:space-between; padding:10px 8px; border-bottom:1px solid #f2f4f7; cursor:pointer; }
+    .upcoming-list .meta { text-align:left; }
+    .upcoming-list .meta .sub { font-size:0.88em; color:#666; margin-top:4px; }
+    .small-note { font-size:0.9em; color:#555; margin-top:8px; }
+
+    @media (max-width:900px) {
+      tbody tr.row-card td { font-size:0.85em; padding:6px; }
+      #analysisContainer { flex-direction:column; }
+      #analysisRight { border-left:none; padding-left:0; margin-top:12px; display:block; }
+      .modal { width:92%; }
+    }
+  </style>
+</head>
+<body>
+  <nav>
+    <div class="nav-container">
+      <ul class="nav-list">
+        <li><a href="index.html" class="nav-link">Home</a></li>
+        <li><a href="2costcalcs.html" class="nav-link">Cost Calculators</a></li>
+        <li><a href="3inventory.html" class="nav-link active">Inventory</a></li>
+        <li><a href="4contact.html" class="nav-link">Contact</a></li>
+      </ul>
+    </div>
+  </nav>
+
+  <div class="notif-bell" aria-hidden="false">
+    <div id="notifLabel" style="font-weight:600;color:#333;margin-right:8px;">Notifications</div>
+    <div style="position:relative;">
+      <button id="bellBtn" class="bell-btn" title="Notifications">🔔</button>
+      <div id="notifBadge" class="notif-badge">0</div>
+    </div>
+  </div>
+
+  <div id="notifModalBackdrop" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal" role="document" aria-labelledby="notifTitle">
+      <h3 id="notifTitle">Upcoming fees (lookahead)</h3>
+
+      <div class="form-row">
+        <label for="lookaheadDays">Lookahead days</label>
+        <input id="lookaheadDays" type="number" min="0" step="1" value="10" />
+      </div>
+
+      <div class="small-note">This panel lists all upcoming fee events (fees + curtailments — original upfront/origFee excluded) that will happen in the next X days for unsold units with a floorplan.</div>
+
+      <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:12px;">
+        <button id="runNotifBtn" class="btn">Run Check Now</button>
+        <button id="saveNotifBtn" class="btn small" style="background:#0b66ff">Save</button>
+        <button id="closeNotifBtn" class="btn small" style="background:#888">Close</button>
+      </div>
+
+      <div id="notifResults" style="margin-top:12px; max-height:360px; overflow:auto;"></div>
+    </div>
+  </div>
+
+  <main>
+    <h1>Inventory Analysis</h1>
+    <p class="lead">Enter your used car details below. Click “Analyze Inventory” to see insights and graphs.</p>
+
+    <table id="inventoryTable" aria-label="Inventory table">
+      <thead>
+        <tr>
+          <th class="status-head" aria-hidden="true"></th>
+          <th>Year</th><th>Make</th><th>Model</th><th>Floorplan</th><th>Body Style</th><th>Color</th><th>Purchased Date</th><th>Sale Date</th><th>Purchase Price</th><th>Profit</th><th class="action">Action</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+
+    <div id="controls">
+      <button id="addRowBtn" class="btn">Add Entry</button>
+      <button id="analyzeBtn" class="btn">Analyze Inventory</button>
+      <div class="right">
+        <button id="toggleShowBtn" class="btn">Show all</button>
+      </div>
+    </div>
+
+    <div id="analysisContainer">
+      <div id="analysisLeft"></div>
+      <div id="analysisRight">
+        <div id="graphTabs">
+          <div class="graph-tab" id="tab-make">Profit by Make</div>
+          <div class="graph-tab" id="tab-year">Profit by Year</div>
+          <div class="graph-tab" id="tab-body">Profit by Body Style</div>
+          <div class="graph-tab" id="tab-price">Profit by Purchase Price</div>
+          <div class="graph-tab" id="tab-recom">Recommendations</div>
+        </div>
+        <div id="chartWrap"><canvas id="graphCanvas"></canvas></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    /* Dev auto sign-in for testing */
+    (function devAutoSignIn(){
+      if (!localStorage.getItem('currentUser')) {
+        try { const guest='guest_dev'; const users=JSON.parse(localStorage.getItem('users')||'{}'); if(!users[guest]){users[guest]='guest'; localStorage.setItem('users',JSON.stringify(users));} }catch(e){}
+        localStorage.setItem('currentUser','guest_dev');
+      }
+    })();
+
+    /* Config & helpers */
+    const COLUMNS = ["Year","Make","Model","Floorplan","Body Style","Color","Purchased Date","Sale Date","Purchase Price","Profit"];
+    const BODY_STYLES = ["Convertible","Coupe","SUV","Hatchback","Sedan","Wagons","Minivan","Pickup","Sports car","Crossover","MPV","Estate","Saloon"];
+    const COLORS = ["Black","White","Gray","Silver","Red","Blue","Green","Yellow","Orange","Brown","Purple","Gold"];
+    const VISIBLE_LIMIT = 10;
+    const MS_PER_DAY = 1000*60*60*24;
+
+    const tbody = document.querySelector('#inventoryTable tbody');
+    const addRowBtn = document.getElementById('addRowBtn');
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const toggleShowBtn = document.getElementById('toggleShowBtn');
+
+    function userKey(k){ const u = localStorage.getItem('currentUser'); return u?`${k}__${u}`:k; }
+    function storageKey(){ return userKey('inventoryData'); }
+    function floorplanKey(){ return userKey('loanPresets'); }
+    function notifKey(){ return userKey('notifSettings'); }
+
+    const moneyFmt = n => { const num = Number(n); if (!isFinite(num) && num !== 0) return ''; return num.toLocaleString(undefined,{ minimumFractionDigits:2, maximumFractionDigits:2 }); };
+    const yearFmt  = n => { const num = Number(n); if (!isFinite(num) && num !== 0) return ''; return String(Math.round(num)); };
+    function dateFmt(v){ if(!v) return ''; const d=new Date(v); if(isNaN(d)) return v; return d.toLocaleDateString(); }
+    function toInputDateValue(v){ if(!v) return ''; const d=parseDateFlexible(v); if(!d) return ''; const yyyy=d.getFullYear().toString().padStart(4,'0'); const mm=(d.getMonth()+1).toString().padStart(2,'0'); const dd=d.getDate().toString().padStart(2,'0'); return `${yyyy}-${mm}-${dd}`; }
+    function diffDays(purchaseStr, saleStr){
+      if(!purchaseStr || !saleStr) return 0;
+      const p = parseDateFlexible(purchaseStr); const s = parseDateFlexible(saleStr);
+      if (!p || !s) return 0;
+      const diff = Math.ceil((s - p) / MS_PER_DAY);
+      return diff > 0 ? diff : 0;
+    }
+
+    // Robust date parsing: accepts Date, ISO (YYYY-MM-DD), or MM/DD/YYYY, or timestamp
+    function parseDateFlexible(v){
+      if (!v && v !== 0) return null;
+      if (v instanceof Date) {
+        if (isNaN(v)) return null;
+        return new Date(v.getFullYear(), v.getMonth(), v.getDate()); // normalized midnight
+      }
+      const s = String(v).trim();
+      if (!s) return null;
+      // If looks like YYYY-MM-DD (ISO), safe to use Date constructor
+      const isoMatch = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+      if (isoMatch) {
+        const y = Number(isoMatch[1]), m = Number(isoMatch[2]) - 1, d = Number(isoMatch[3]);
+        return new Date(y, m, d);
+      }
+      // If looks like MM/DD/YYYY or M/D/YYYY
+      const mdMatch = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})$/);
+      if (mdMatch) {
+        const m = Number(mdMatch[1]) - 1, d = Number(mdMatch[2]), y = Number(mdMatch[3]);
+        return new Date(y, m, d);
+      }
+      // fallback: try Date parsing
+      const d = new Date(s);
+      if (!isNaN(d)) return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+      return null;
+    }
+
+    /* Floorplan helpers */
+    function getRawPresets(){
+      try {
+        const pk = floorplanKey();
+        if (localStorage.getItem(pk)) return JSON.parse(localStorage.getItem(pk));
+        if (localStorage.getItem('loanPresets')) return JSON.parse(localStorage.getItem('loanPresets'));
+      } catch(e){ console.warn('presets parse',e); }
+      return [];
+    }
+
+    function normalizePreset(p){
+      if (!p) return null;
+      if (typeof p === 'string') return { name: p, terms: [], fee1:0, fee2:0, curt1:0, curt2:0, origFee:0 };
+      const out = {};
+      out.name = (p.name || p.title || '').toString().trim();
+      out.origFee = Number(p.origFee || p.orig_fee || p.orig || 0) || 0;
+      out.fee1 = Number(p.fee1 || p.fee_1 || 0) || 0;
+      out.fee2 = Number(p.fee2 || p.fee_2 || 0) || 0;
+      // support arrays
+      if (Array.isArray(p.curt)) out.curt = p.curt.map(x => (Number(x) > 1 ? Number(x)/100 : Number(x) || 0));
+      else out.curt1 = Number(p.curt1 || p.curt_1 || 0) ? (Number(p.curt1 || p.curt_1 || 0) > 1 ? Number(p.curt1 || p.curt_1 || 0)/100 : Number(p.curt1 || p.curt_1 || 0)) : 0;
+      out.otherFees = Number(p.otherFees || p.other_fees || 0) || 0;
+      out.rate = Number(p.rate || 0) || 0;
+      // parse terms
+      if (Array.isArray(p.terms)) out.terms = p.terms.map(x => Number(x)||0);
+      else if (typeof p.floor === 'string' && p.floor.trim()) {
+        const s = p.floor.trim().replace(/[^\d\/\-, ]/g,'');
+        let parts = s.includes('/') ? s.split('/') : (s.includes('-') ? s.split('-') : s.split(','));
+        if (parts.length === 1 && s.includes(' ')) parts = s.split(' ');
+        out.terms = parts.map(x => Math.max(0, Number((x||'').trim()||0)));
+      } else out.terms = [];
+      return out;
+    }
+
+    function getFloorplanPresetsMap(){
+      const raw = getRawPresets();
+      const arr = Array.isArray(raw) ? raw : [];
+      const norm = arr.map(normalizePreset).filter(Boolean);
+      const map = {};
+      norm.forEach(p => { if (p.name) map[p.name.trim()] = p; });
+      return map;
+    }
+
+    /* Inventory data */
+    let data = []; let showAll = false; let validEntries = [];
+
+    function loadData(){
+      try {
+        const raw = localStorage.getItem(storageKey());
+        const arr = raw ? JSON.parse(raw) : [];
+        data = Array.isArray(arr) ? arr : [];
+      } catch(e){ data = []; }
+      data = data.map(r => {
+        const obj = {};
+        COLUMNS.forEach(c => obj[c] = (c in r ? r[c] : ''));
+        obj.locked = (typeof r.locked === 'boolean') ? r.locked : true;
+        obj._id = r._id || (Date.now() + Math.floor(Math.random()*1000));
+        return obj;
+      });
+      if (data.length === 0) data.push(makeBlankRow());
+    }
+
+    function saveDataInternal(skipBadgeUpdate){
+      try {
+        localStorage.setItem(storageKey(), JSON.stringify(data));
+        if (!skipBadgeUpdate) {
+          const s = loadNotifSettings();
+          updateBadge(computeUpcomingEvents(Number(s.lookaheadDays || 0)).length);
+        }
+      } catch(e){
+        console.error('save failed', e);
+      }
+    }
+
+    function saveData(){ saveDataInternal(false); }
+
+    function makeBlankRow(){ const o={}; COLUMNS.forEach(c=>o[c]=''); o.locked=false; o._id = Date.now() + Math.floor(Math.random()*1000); return o; }
+
+    /* DOM row creation (keeps date inputs stable) */
+    function createCellFor(row, col, rowIndex){
+      const td = document.createElement('td');
+
+      if (row.locked) {
+        let txt = row[col] || '';
+        if (col === 'Purchase Price' || col === 'Profit') txt = txt === '' ? '' : `$${moneyFmt(txt)}`;
+        else if (col === 'Sale Date' || col === 'Purchased Date') txt = txt === '' ? '' : dateFmt(row[col]);
+        else if (col === 'Year') txt = txt === '' ? '' : yearFmt(row[col]);
+        td.textContent = txt;
+        return td;
+      }
+
+      if (col === 'Body Style' || col === 'Color' || col === 'Floorplan') {
+        const sel = document.createElement('select');
+        const empty = document.createElement('option'); empty.value=''; empty.textContent = col === 'Floorplan' ? 'None' : '';
+        sel.appendChild(empty);
+        if (col === 'Body Style') BODY_STYLES.forEach(v=>{ const op=document.createElement('option'); op.value=v; op.textContent=v; sel.appendChild(op); });
+        else if (col === 'Color') COLORS.forEach(v=>{ const op=document.createElement('option'); op.value=v; op.textContent=v; sel.appendChild(op); });
+        else {
+          const map = getFloorplanPresetsMap();
+          Object.keys(map).forEach(name => { const op = document.createElement('option'); op.value = name; op.textContent = name; sel.appendChild(op); });
+        }
+        sel.value = row[col] || '';
+        // update data but don't re-render table on each change (keeps focus/calendar open)
+        sel.addEventListener('change', e => { data[rowIndex][col] = e.target.value; saveDataInternal(true); });
+        td.appendChild(sel);
+        return td;
+      }
+
+      if (col === 'Purchased Date' || col === 'Sale Date') {
+        const inp = document.createElement('input');
+        inp.type = 'date';
+        inp.value = toInputDateValue(row[col]);
+        // update underlying data without re-render to keep calendar open
+        inp.addEventListener('input', e => { data[rowIndex][col] = e.target.value; saveDataInternal(true); });
+        td.appendChild(inp);
+        return td;
+      }
+
+      const inp = document.createElement('input');
+      if (col === 'Year') {
+        inp.type = 'text';
+        inp.classList.add('year-input');
+      } else if (["Purchase Price","Profit"].includes(col)) {
+        inp.type = 'number'; inp.step = 'any'; inp.classList.add('number-input');
+      } else {
+        inp.type = 'text';
+      }
+      inp.value = row[col] || '';
+      inp.placeholder = col;
+      // update without re-render to keep focus
+      inp.addEventListener('input', e => { data[rowIndex][col] = e.target.value; saveDataInternal(true); });
+      td.appendChild(inp);
+      return td;
+    }
+
+    function createActionCell(rowIndex){
+      const td = document.createElement('td'); td.className = 'action';
+      const editBtn = document.createElement('button'); editBtn.className = 'btn small'; editBtn.style.marginRight='6px';
+      editBtn.textContent = data[rowIndex].locked ? 'Edit' : 'Save';
+      editBtn.title = data[rowIndex].locked ? 'Unlock to edit' : 'Save and lock row';
+      editBtn.addEventListener('click', () => {
+        const idx = Number(rowIndex);
+        if (!Number.isFinite(idx)) return;
+        // toggle locked state. When locking (Save), we re-render table to ensure inputs become text cells.
+        data[idx].locked = !data[idx].locked;
+        saveDataInternal(true);
+        renderTable();
+        // also update badge after full render
+        const s = loadNotifSettings();
+        updateBadge(computeUpcomingEvents(Number(s.lookaheadDays || 0)).length);
+      });
+      td.appendChild(editBtn);
+
+      const delBtn = document.createElement('button'); delBtn.className='btn delete small'; delBtn.textContent='Remove';
+      delBtn.addEventListener('click', ()=>{ if(!confirm('are you sure you want to remove item')) return; const idx=Number(rowIndex); if(!Number.isFinite(idx)) return; data.splice(idx,1); if(data.length===0) data.push(makeBlankRow()); saveData(); renderTable(); });
+      td.appendChild(delBtn);
+      return td;
+    }
+
+    function createRowDOM(i){
+      const row = data[i]; const tr=document.createElement('tr'); tr.className='row-card'; tr.dataset.index=i;
+
+      // status dot
+      const statusTd = document.createElement('td');
+      statusTd.className = 'status';
+      const dot = document.createElement('span');
+      const sold = !!(row['Sale Date'] && String(row['Sale Date']).trim());
+      dot.className = 'status-dot ' + (sold ? 'sold' : 'unsold');
+      dot.title = sold ? 'Sold' : 'Unsold';
+      statusTd.appendChild(dot);
+      tr.appendChild(statusTd);
+
+      // create cells for columns
+      COLUMNS.forEach(c=>tr.appendChild(createCellFor(row,c,i)));
+      tr.appendChild(createActionCell(i));
+      return tr;
+    }
+
+    function renderTable(){
+      tbody.innerHTML = '';
+      const total = data.length;
+      let indices;
+      if (showAll) indices = Array.from({length:total},(_,i)=>i);
+      else { const start = Math.max(0, total - VISIBLE_LIMIT); indices = Array.from({length: total - start}, (_,i)=> start + i); }
+      indices.forEach(i => tbody.appendChild(createRowDOM(i)));
+    }
+
+    /* Analysis / charts (unchanged behavior) */
+    function collectValidEntries(){
+      return data.map(r=>{
+        const daysToSell = diffDays(r['Purchased Date'], r['Sale Date']);
+        return {
+          year: r['Year'],
+          make: r['Make'],
+          model: r['Model'],
+          floorplan: r['Floorplan']||'',
+          bodyStyle: r['Body Style'],
+          color: r['Color'],
+          purchasePrice: parseFloat(r['Purchase Price']) || 0,
+          saleDate: r['Sale Date'] || '',
+          daysToSell,
+          profit: parseFloat(r['Profit']) || 0,
+          score: 0
+        };
+      }).filter(x => Number(x.daysToSell) > 0);
+    }
+
+    function groupBy(arr, key){ return arr.reduce((res,i)=>{ (res[i[key]] = res[i[key]] || []).push(i); return res; }, {}); }
+
+    function top5OverallHTML(entries){
+      const items = entries.slice().sort((a,b)=>b.score - a.score).slice(0,5);
+      let html = '<h3>top 5 recommendations on profit per day</h3>';
+      items.forEach(e => { const left = `${e.year||''} ${e.make||''} ${e.model||''}`.trim(); html += `<div class="left-item"><div class="meta">${left} ${e.floorplan ? `(${e.floorplan})` : ''}<div class="sub">${e.bodyStyle||''} • ${e.daysToSell} days</div></div><div style="font-weight:700">$${moneyFmt(e.score)}</div></div>`; });
+      return html;
+    }
+
+    function top5ByGroupHTML(entries, field, label){
+      if (field === 'purchasePrice') {
+        const buckets = {};
+        entries.forEach(e => { const bucket = Math.max(0, Math.floor((e.purchasePrice || 0) / 1000)); buckets[bucket] = buckets[bucket] || []; buckets[bucket].push(e); });
+        const arr = Object.keys(buckets).map(k=>{ const group=buckets[k]; const avg = group.reduce((s,r)=>s + r.score, 0)/group.length; const low=Number(k)*1000; const high=low+999; return { label:`$${low.toLocaleString()} – $${high.toLocaleString()}`, avg, count: group.length }; }).filter(x=>x.count>0).sort((a,b)=>b.avg-a.avg).slice(0,5);
+        let html = `<h3>Top 5 ${label} (by avg profit/day)</h3>`;
+        arr.forEach(t => html += `<div class="left-item"><div class="meta">${t.label}<div class="sub"><span class="count-paren">(# of vehicles averaged: ${t.count})</span></div></div><div style="font-weight:700">$${moneyFmt(t.avg)}</div></div>`);
+        return html;
+      }
+      const groups = groupBy(entries, field);
+      const arr = Object.keys(groups).map(k => { const avg = groups[k].reduce((s,r)=>s+r.score,0)/groups[k].length; return { key:k, avg, count: groups[k].length }; }).filter(x=>x.key!=='' && x.key!==undefined && x.key!==null);
+      arr.sort((a,b)=>b.avg-a.avg); const top = arr.slice(0,5);
+      let html = `<h3>Top 5 ${label} (by avg profit/day)</h3>`;
+      top.forEach(t => html += `<div class="left-item"><div class="meta">${t.key}<div class="sub"><span class="count-paren">(# of vehicles averaged: ${t.count})</span></div></div><div style="font-weight:700">$${moneyFmt(t.avg)}</div></div>`);
+      return html;
+    }
+
+    function recommendedFocalHTML(entries){
+      let html = '<h3>Recommended Focal Points (Trends)</h3>';
+      let bestYear = null;
+      const yGroups = groupBy(entries,'year');
+      for (let y in yGroups) { const avg = yGroups[y].reduce((s,r)=>s+r.score,0)/yGroups[y].length; if (!bestYear || avg > bestYear.avg) bestYear = { year:y, avg }; }
+      if (bestYear) html += `<p><strong>Year</strong>: Focus on ${bestYear.year} (Avg Profit/Day: $${moneyFmt(bestYear.avg)})</p>`;
+      let bestMake = null; const mGroups = groupBy(entries,'make');
+      for (let m in mGroups) { const avg = mGroups[m].reduce((s,r)=>s+r.score,0)/mGroups[m].length; if (!bestMake || avg > bestMake.avg) bestMake = { make:m, avg }; }
+      if (bestMake) html += `<p><strong>Make</strong>: Focus on ${bestMake.make} (Avg Profit/Day: $${moneyFmt(bestMake.avg)})</p>`;
+      let bestBS = null; const bsGroups = groupBy(entries,'bodyStyle');
+      Object.keys(bsGroups).forEach(bs => { const arr = bsGroups[bs] || []; const avg = arr.length ? arr.reduce((s,r)=>s+r.score,0)/arr.length : 0; if (!bestBS || avg > bestBS.avg) bestBS = { bodyStyle:bs, avg }; });
+      if (bestBS) html += `<p><strong>Body Style</strong>: Focus on ${bestBS.bodyStyle} (Avg Profit/Day: $${moneyFmt(bestBS.avg)})</p>`;
+      return html;
+    }
+
+    /* Charts */
+    let chart; const ctx = document.getElementById('graphCanvas').getContext('2d');
+    function renderGraph(field){
+      if (!validEntries || !validEntries.length) { if(chart){ chart.destroy(); chart=null; } return; }
+      if (chart) try{ chart.destroy(); }catch(e){}
+      if (field === 'purchasePrice') {
+        const groups = groupBy(validEntries,'purchasePrice');
+        const points = Object.keys(groups).map(k=>({ x:+k, y: groups[k].reduce((s,r)=>s+r.score,0)/groups[k].length})).sort((a,b)=>a.x-b.x);
+        chart = new Chart(ctx,{ type:'line', data:{ datasets:[{ label:'Profit/Day vs Purchase Price', data: points, borderColor:'rgba(11,102,255,0.85)', backgroundColor:'rgba(11,102,255,0.12)', fill:false, pointRadius:4 }] }, options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:'nearest',axis:'x',intersect:false}, scales:{ x:{ type:'linear', title:{display:true, text:'Purchase Price ($)'} }, y:{ beginAtZero:true, title:{display:true, text:'Avg Profit/Day ($)'} } } } });
+        return;
+      }
+      if (field === 'year') {
+        const groups = groupBy(validEntries,'year'); const numericYears=[]; const nonNumeric=[];
+        Object.keys(groups).forEach(k=>{ if (k===''||k===undefined||k===null) return; const n=Number(k); if (!Number.isNaN(n)) numericYears.push(n); else nonNumeric.push(k); });
+        numericYears.sort((a,b)=>a-b); const orderedKeys = numericYears.map(String).concat(nonNumeric);
+        const labels = orderedKeys; const dataArr = orderedKeys.map(k=>{ const grp = groups[k]||groups[Number(k)]||[]; return grp.length ? grp.reduce((s,r)=>s+r.score,0)/grp.length : 0; });
+        chart = new Chart(ctx,{ type:'line', data:{ labels, datasets:[{ label:'Avg Profit/Day by Year', data: dataArr, borderColor:'rgba(150,75,200,0.9)', backgroundColor:'rgba(150,75,200,0.12)', fill:true, pointRadius:4 }] }, options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:'nearest',axis:'x',intersect:false}, scales:{ y:{ beginAtZero:true, title:{display:true, text:'Avg Profit/Day ($)'} } } } });
+        return;
+      }
+      const groups = groupBy(validEntries, field);
+      const arr = Object.keys(groups).map(k=>({ key:k, avg: groups[k].reduce((s,r)=>s+r.score,0)/groups[k].length }));
+      const filtered = arr.filter(a=>a.key!=='' && a.key!==undefined && a.key!==null);
+      filtered.sort((a,b)=>b.avg - a.avg);
+      const labels = filtered.map(a=>a.key);
+      const dataArr = filtered.map(a=>a.avg);
+      const type = (field === 'year') ? 'line' : 'bar';
+      chart = new Chart(ctx,{ type, data:{ labels, datasets:[{ label:`Avg Profit/Day by ${field}`, data: dataArr, backgroundColor:'rgba(150,75,200,0.6)' }] }, options:{ responsive:true, maintainAspectRatio:false, interaction:{mode:'nearest',axis:'x',intersect:false}, scales:{ y:{ beginAtZero:true, title:{display:true, text:'Avg Profit/Day ($)'} } } } });
+    }
+
+    function scrollToAnalysis(offset = 120) {
+      const el = document.getElementById('analysisRight') || document.getElementById('analysisLeft');
+      if (!el) return;
+      el.style.display = 'block';
+      const rect = el.getBoundingClientRect();
+      const scrollTop = window.scrollY || window.pageYOffset;
+      const targetY = Math.max(0, scrollTop + rect.top - offset);
+      window.scrollTo({ top: targetY, behavior: 'smooth' });
+    }
+
+    /* Tabs wiring */
+    document.querySelectorAll('.graph-tab').forEach(tab => { tab.addEventListener('click', ()=>{
+      document.querySelectorAll('.graph-tab').forEach(t=>t.classList.remove('active')); tab.classList.add('active');
+      const id = tab.id; let field;
+      if (id === 'tab-price') field = 'purchasePrice';
+      else if (id === 'tab-body') field = 'bodyStyle';
+      else if (id === 'tab-recom') field = 'recommendations';
+      else field = id.replace('tab-','');
+      document.getElementById('analysisRight').style.display = 'block';
+      validEntries = collectValidEntries();
+      if (!validEntries.length) { document.getElementById('analysisLeft').textContent = 'Please enter valid data (Sale Date required).'; if(chart){ chart.destroy(); chart=null; } return; }
+      validEntries.forEach(e=> e.score = e.profit / e.daysToSell);
+      if (field === 'recommendations') { document.getElementById('analysisLeft').innerHTML = top5OverallHTML(validEntries) + recommendedFocalHTML(validEntries); renderGraph('make'); }
+      else { const labelMap = { make:'Make', year:'Year', bodyStyle:'Body Style', purchasePrice:'Purchase Price' }; const label = labelMap[field] || field; document.getElementById('analysisLeft').innerHTML = top5ByGroupHTML(validEntries, field, label); renderGraph(field); }
+      scrollToAnalysis();
+    }) });
+
+    /* Controls */
+    addRowBtn.addEventListener('click', ()=>{ data.push(makeBlankRow()); saveData(); renderTable(); setTimeout(()=>{ const rows = tbody.querySelectorAll('tr'); const last = rows[rows.length-1]; if(last){ const firstInput = last.querySelector('input, select'); if(firstInput) firstInput.focus(); } },40); });
+    toggleShowBtn.addEventListener('click', ()=>{ showAll = !showAll; toggleShowBtn.textContent = showAll ? 'Show recent' : 'Show all'; renderTable(); if (showAll) window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' }); });
+    analyzeBtn.addEventListener('click', ()=>{ validEntries = collectValidEntries(); if (!validEntries.length) { document.getElementById('analysisLeft').textContent = 'Please enter valid data (Sale Date required).'; return; } validEntries.forEach(e=> e.score = e.profit / e.daysToSell); document.getElementById('analysisRight').style.display = 'block'; setActiveTab('tab-recom'); document.getElementById('analysisLeft').innerHTML = top5OverallHTML(validEntries) + recommendedFocalHTML(validEntries); renderGraph('make'); updateBadge(computeUpcomingEvents(Number(loadNotifSettings().lookaheadDays || 0)).length); scrollToAnalysis(); });
+
+    function setActiveTab(id){ document.querySelectorAll('.graph-tab').forEach(t=>t.classList.remove('active')); const el=document.getElementById(id); if(el) el.classList.add('active'); }
+
+    /* Notifications: compute upcoming fee events within next X days (exclude origFee, exclude sold)
+       IMPORTANT: use daysSincePurchase and dayOffset to compute daysUntil robustly.
+    */
+    function loadNotifSettings(){ try { const raw = localStorage.getItem(notifKey()); return raw ? JSON.parse(raw) : { lookaheadDays:10 }; } catch(e){ return { lookaheadDays:10 }; } }
+    function saveNotifSettings(s){ try { localStorage.setItem(notifKey(), JSON.stringify(s)); } catch(e){ console.error('notif save', e); } }
+
+    let upcomingEvents = [];
+
+    // returns array of upcoming events: { rowIndex, vehicleLabel, floorplanName, feeIndex, feeDateISO, amount, purchasedISO, daysUntil }
+    function computeUpcomingEvents(lookaheadDays){
+      const map = getFloorplanPresetsMap();
+      const events = [];
+      const today = new Date(); today.setHours(0,0,0,0);
+      const lookahead = Math.max(0, Number(lookaheadDays || 0));
+
+      data.forEach((r, idx) => {
+        try {
+          const label = `${r['Year']||''} ${r['Make']||''} ${r['Model']||''}`.trim();
+
+          // must have floorplan and purchased date, and be unsold
+          if (!r['Floorplan'] || !r['Purchased Date']) {
+            // skip rows missing required data
+            return;
+          }
+          if (r['Sale Date'] && String(r['Sale Date']).trim()) return; // sold -> skip
+
+          const purchased = parseDateFlexible(r['Purchased Date']);
+          if (!purchased) return;
+          purchased.setHours(0,0,0,0);
+
+          // robust floorplan lookup with lower-case map and fallback contains match
+          const rawName = String(r['Floorplan']).trim();
+          const lowerMap = {};
+          Object.keys(map).forEach(k => { lowerMap[k.trim().toLowerCase()] = map[k]; });
+          let preset = map[rawName] || lowerMap[rawName.toLowerCase()];
+          if (!preset) {
+            const needle = rawName.toLowerCase();
+            for (const k in map) {
+              if (k.toLowerCase().includes(needle) || (map[k].name && map[k].name.toLowerCase().includes(needle))) {
+                preset = map[k];
+                break;
+              }
+            }
+          }
+          if (!preset) return;
+
+          const terms = Array.isArray(preset.terms) ? preset.terms.map(x=>Number(x)||0) : [];
+          if (!terms.length) return;
+
+          // cumulative days (e.g. [60,30] -> [60,90])
+          let sum = 0;
+          const cumulative = [];
+          for (let t of terms){ sum += (Number(t) || 0); cumulative.push(sum); }
+
+          // days since purchased (integer days)
+          const daysSincePurchase = Math.floor((today - purchased) / MS_PER_DAY);
+
+          for (let i=0;i<cumulative.length;i++){
+            const dayOffset = cumulative[i];
+
+            // fee/curtailment retrieval
+            let feeAmount = 0;
+            if (Array.isArray(preset.fees) && preset.fees[i] !== undefined) feeAmount = Number(preset.fees[i]||0);
+            else if (i === 0) feeAmount = Number(preset.fee1 || 0);
+            else if (i === 1) feeAmount = Number(preset.fee2 || 0);
+
+            let curtPct = 0;
+            if (Array.isArray(preset.curt) && preset.curt[i] !== undefined) curtPct = Number(preset.curt[i]||0);
+            else if (i === 0) curtPct = Number(preset.curt1 || 0);
+            else if (i === 1) curtPct = Number(preset.curt2 || 0);
+
+            if (!feeAmount && !curtPct) continue;
+
+            // compute daysUntil robustly
+            const daysUntil = Math.ceil(dayOffset - daysSincePurchase);
+
+            if (daysUntil >= 0 && daysUntil <= lookahead) {
+              const feeDate = new Date(purchased);
+              feeDate.setDate(feeDate.getDate() + dayOffset);
+              feeDate.setHours(0,0,0,0);
+              const curtAmt = (Number(curtPct) || 0) * (Number(r['Purchase Price']) || 0);
+              const totalFee = (Number(feeAmount) || 0) + curtAmt;
+              events.push({
+                rowIndex: idx,
+                vehicleLabel: `${r['Year']||''} ${r['Make']||''} ${r['Model']||''}`.trim(),
+                floorplanName: preset.name || r['Floorplan'],
+                feeIndex: i+1,
+                feeDateISO: feeDate.toISOString(),
+                amount: totalFee,
+                purchasedISO: purchased.toISOString(),
+                daysUntil: daysUntil
+              });
+            }
+          }
+        } catch (err) {
+          console.error('computeUpcomingEvents error', err);
+        }
+      });
+
+      // sort by upcoming date
+      events.sort((a,b) => new Date(a.feeDateISO) - new Date(b.feeDateISO));
+      return events;
+    }
+
+    function renderNotifResults(){
+      const container = document.getElementById('notifResults'); container.innerHTML = '';
+      const settings = loadNotifSettings();
+      let lookahead = Number(document.getElementById('lookaheadDays')?.value);
+      if (!Number.isFinite(lookahead)) lookahead = Number(settings.lookaheadDays || 0);
+
+      upcomingEvents = computeUpcomingEvents(lookahead);
+      if (!upcomingEvents.length) {
+        container.innerHTML = `<div style="color:#166;">No upcoming fee events in the next ${lookahead} day(s).</div>`;
+        updateBadge(0);
+        return;
+      }
+      updateBadge(upcomingEvents.length);
+      const list = document.createElement('div'); list.className='upcoming-list';
+      upcomingEvents.forEach((ev) => {
+        const feeDate = new Date(ev.feeDateISO);
+        const row = document.createElement('div'); row.className='item';
+        row.innerHTML = `<div class="meta"><strong>${ev.vehicleLabel}</strong><div class="sub">Floorplan: ${ev.floorplanName} • Fee #${ev.feeIndex} on ${feeDate.toLocaleDateString()} • Purchased: ${dateFmt(ev.purchasedISO)}</div></div>
+          <div style="text-align:right"><div style="font-weight:700">$${moneyFmt(ev.amount)}</div><div style="font-size:0.85em;color:#666;margin-top:6px;">${ev.daysUntil} day(s)</div></div>`;
+        // click to highlight and scroll to row
+        row.addEventListener('click', () => {
+          highlightInventoryRow(ev.rowIndex);
+          closeNotifModal();
+        });
+        list.appendChild(row);
+      });
+      container.appendChild(list);
+    }
+
+    function highlightInventoryRow(index){
+      // render all rows (ensure visible) then scroll & flash
+      showAll = true;
+      renderTable();
+      const tr = tbody.querySelector(`tr[data-index="${index}"]`);
+      if (!tr) return;
+      const rect = tr.getBoundingClientRect();
+      const y = window.scrollY + rect.top - 120;
+      window.scrollTo({ top: y, behavior: 'smooth' });
+      // flash
+      tr.classList.remove('highlight');
+      // force reflow then add so animation restarts
+      void tr.offsetWidth;
+      tr.classList.add('highlight');
+      // remove highlight after animation
+      setTimeout(()=> tr.classList.remove('highlight'), 1400);
+    }
+
+    function updateBadge(n){ const b = document.getElementById('notifBadge'); if(!b) return; if(n>0){ b.style.display='block'; b.textContent = String(n); } else b.style.display='none'; }
+
+    /* Modal wiring */
+    const bellBtn = document.getElementById('bellBtn');
+    const notifBackdrop = document.getElementById('notifModalBackdrop');
+    const lookaheadInput = document.getElementById('lookaheadDays');
+    const saveNotifBtn = document.getElementById('saveNotifBtn');
+    const runNotifBtn = document.getElementById('runNotifBtn');
+    const closeNotifBtn = document.getElementById('closeNotifBtn');
+
+    function openNotifModal(){
+      const s = loadNotifSettings();
+      lookaheadInput.value = s.lookaheadDays || 10;
+      renderNotifResults();
+      notifBackdrop.classList.add('show');
+    }
+    function closeNotifModal(){ notifBackdrop.classList.remove('show'); }
+
+    bellBtn.addEventListener('click', openNotifModal);
+    closeNotifBtn.addEventListener('click', closeNotifModal);
+    notifBackdrop.addEventListener('click', e => { if (e.target === notifBackdrop) closeNotifModal(); });
+
+    saveNotifBtn.addEventListener('click', () => {
+      const s = { lookaheadDays: Number(lookaheadInput.value) || 0 };
+      saveNotifSettings(s);
+      renderNotifResults();
+      alert('Notifications lookahead saved.');
+    });
+
+    // Run check now: use current input lookahead and show results
+    runNotifBtn.addEventListener('click', () => {
+      const lookahead = Number(document.getElementById('lookaheadDays')?.value) || Number(loadNotifSettings().lookaheadDays || 0);
+      upcomingEvents = computeUpcomingEvents(lookahead);
+      renderNotifResults();
+      alert(`Checked upcoming fees — ${upcomingEvents.length} event(s) in the next ${lookahead} day(s).`);
+    });
+
+    /* Init */
+    function init(){ loadData(); renderTable(); document.getElementById('analysisRight').style.display = 'none'; const s = loadNotifSettings(); updateBadge(computeUpcomingEvents(Number(s.lookaheadDays || 0)).length); }
+    init();
+
+    /* Debug helpers */
+    window.__inv_data = () => data;
+    window.__inv_render = renderTable;
+    window.__inv_upcoming = () => upcomingEvents;
+  </script>
+</body>
+</html>
